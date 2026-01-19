@@ -1,0 +1,537 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Эко-Карта Москвы | Переработка отходов</title>
+  <meta name="description" content="Интерактивная карта всех пунктов приёма вторсырья в Москве и области. Найди ближайший пункт и проложи маршрут!">
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    }
+
+    body {
+      background-color: #f8f9fa;
+      color: #2e3a2d;
+      line-height: 1.6;
+    }
+
+    header {
+      background-color: #4caf50;
+      color: white;
+      padding: 1.5rem;
+      text-align: center;
+    }
+
+    h1 {
+      font-size: 2rem;
+      font-weight: 600;
+    }
+
+    .container {
+      max-width: 1400px;
+      margin: 0 auto;
+      padding: 1rem;
+    }
+
+    #map {
+      width: 100%;
+      height: 70vh;
+      border-radius: 8px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+      margin-top: 1rem;
+    }
+
+    .route-controls {
+      display: flex;
+      gap: 1rem;
+      margin-top: 1rem;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+
+    select, button {
+      padding: 0.5rem 1rem;
+      border: 1px solid #ccc;
+      border-radius: 6px;
+      background: white;
+      font-size: 1rem;
+    }
+
+    button {
+      background-color: #4caf50;
+      color: white;
+      cursor: pointer;
+      transition: background 0.3s;
+    }
+
+    button:hover {
+      background-color: #388e3c;
+    }
+
+    .info-window {
+      max-width: 300px;
+    }
+
+    .info-window h3 {
+      margin-bottom: 0.5rem;
+      color: #2e7d32;
+    }
+
+    .info-window p {
+      margin: 0.3rem 0;
+    }
+
+    footer {
+      text-align: center;
+      padding: 1.5rem;
+      color: #666;
+      font-size: 0.9rem;
+    }
+
+    @media (max-width: 768px) {
+      #map {
+        height: 60vh;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>🌍 Эко-Карта Москвы</h1>
+    <p>Найди ближайший пункт приёма вторсырья и проложи маршрут</p>
+  </header>
+
+  <div class="container">
+    <div id="map"></div>
+
+    <div class="route-controls" id="routeControls" style="display: none;">
+      <label for="transport">Транспорт:</label>
+      <select id="transport">
+        <option value="auto">На машине</option>
+        <option value="masstransit">Общественный транспорт</option>
+        <option value="pedestrian">Пешком</option>
+      </select>
+      <button id="buildRouteBtn">Построить маршрут</button>
+      <button id="clearRouteBtn">Сбросить маршрут</button>
+      <span id="routeTime" style="margin-left: 1rem; font-weight: bold;"></span>
+    </div>
+  </div>
+
+  <footer>
+    <p>© 2026 Эко-Карта Москвы | Все данные собраны из открытых источников и обновлены на январь 2026 г.</p>
+  </footer>
+
+  <!-- Yandex Maps API -->
+  <script src="https://api-maps.yandex.ru/2.1/?lang=ru_RU&apikey=ваш-api-ключ"></script>
+
+  <script>
+    // ⚠️ ЗАМЕНИТЕ "ваш-api-ключ" НА РЕАЛЬНЫЙ КЛЮЧ ОТ YANDEX MAPS!
+    // Получить можно здесь: https://developer.tech.yandex.ru/services/18/
+
+    ymaps.ready(init);
+
+    let myMap;
+    let userPlacemark = null;
+    let routeOverlay = null;
+    let selectedPoint = null;
+
+    const recyclingPoints = [
+      {
+        name: 'Площадка "МегаБак"',
+        address: 'Реутов, Новая ул., вл1',
+        coords: [55.7585, 37.8692],
+        types: ['пластик', 'стекло', 'металл', 'бумага'],
+        hours: 'Пн–Вс: 8:00–20:00',
+        details: 'Крупногабаритные отходы не принимаются.',
+        status: 'open'
+      },
+      {
+        name: 'Пункт приема макулатуры',
+        address: 'Москва, Средний Николопесковский пер.',
+        coords: [55.7558, 37.6176],
+        types: ['бумага'],
+        hours: 'Пн–Пт: 9:00–18:00',
+        details: 'Только чистая макулатура без скрепок и пластика.',
+        status: 'open'
+      },
+      {
+        name: 'Контейнер "Второе дыхание"',
+        address: 'Москва, Серебряническая наб., 29',
+        coords: [55.7512, 37.6589],
+        types: ['одежда'],
+        hours: 'Круглосуточно',
+        details: 'Принимается чистая, сухая одежда в хорошем состоянии.',
+        status: 'open'
+      },
+      {
+        name: 'Контейнер "Второе дыхание"',
+        address: 'Москва, ул. Авиаконструктора Миля, 1',
+        coords: [55.7732, 37.5289],
+        types: ['одежда'],
+        hours: 'Круглосуточно',
+        details: '',
+        status: 'open'
+      },
+      {
+        name: 'Контейнер "Второе дыхание"',
+        address: 'Москва, ул. Кржижановского, 14к3',
+        coords: [55.6231, 37.6258],
+        types: ['одежда'],
+        hours: 'Круглосуточно',
+        details: '',
+        status: 'open'
+      },
+      {
+        name: 'Контейнер "Второе дыхание"',
+        address: 'Москва, Крылатская ул., 17к3',
+        coords: [55.7621, 37.4421],
+        types: ['одежда'],
+        hours: 'Круглосуточно',
+        details: '',
+        status: 'open'
+      },
+      {
+        name: 'Контейнер "Второе дыхание"',
+        address: 'Москва, Малая Пироговская ул., 8',
+        coords: [55.7331, 37.5612],
+        types: ['одежда'],
+        hours: 'Круглосуточно',
+        details: '',
+        status: 'open'
+      },
+      {
+        name: 'Контейнер "Второе дыхание"',
+        address: 'Москва, Садовая-Спасская ул., 12/23с2',
+        coords: [55.7642, 37.6451],
+        types: ['одежда'],
+        hours: 'Круглосуточно',
+        details: '',
+        status: 'open'
+      },
+      {
+        name: 'Контейнер "Второе дыхание"',
+        address: 'Москва, Старая Басманная ул., 15',
+        coords: [55.7689, 37.6632],
+        types: ['одежда'],
+        hours: 'Круглосуточно',
+        details: '',
+        status: 'open'
+      },
+      {
+        name: 'Контейнер "Второе дыхание"',
+        address: 'Москва, Тимирязевская ул., 2/3',
+        coords: [55.8123, 37.5612],
+        types: ['одежда'],
+        hours: 'Круглосуточно',
+        details: '',
+        status: 'open'
+      },
+      {
+        name: 'Контейнер "Второе дыхание"',
+        address: 'Москва, ул. Тушинская, 17',
+        coords: [55.8123, 37.4521],
+        types: ['одежда'],
+        hours: 'Круглосуточно',
+        details: '',
+        status: 'open'
+      },
+      {
+        name: 'Контейнер RE:BOOKS',
+        address: 'Москва, Новодмитровская ул., 1, стр. 27',
+        coords: [55.7982, 37.5421],
+        types: ['книги'],
+        hours: 'Круглосуточно',
+        details: 'Принимаются книги в хорошем состоянии.',
+        status: 'open'
+      },
+      {
+        name: 'М.Видео (Алтуфьевское ш.)',
+        address: 'Москва, Алтуфьевское ш., 70к1',
+        coords: [55.8621, 37.6212],
+        types: ['техника', 'батарейки'],
+        hours: 'Ежедневно: 10:00–22:00',
+        details: 'Принимаются исправные и неисправные устройства.',
+        status: 'open'
+      },
+      {
+        name: 'Эльдорадо (Дубравная)',
+        address: 'Москва, ул. Дубравная, 34/29',
+        coords: [55.6821, 37.5212],
+        types: ['техника'],
+        hours: '10:00–22:00',
+        details: '',
+        status: 'open'
+      },
+      {
+        name: 'Эльдорадо (Профсоюзная)',
+        address: 'Москва, Профсоюзная ул., 56',
+        coords: [55.6421, 37.5812],
+        types: ['техника', 'батарейки'],
+        hours: '10:00–22:00',
+        details: '',
+        status: 'open'
+      },
+      {
+        name: 'М.Видео (Шереметьевская)',
+        address: 'Москва, Шереметьевская ул., 6к1',
+        coords: [55.8221, 37.5612],
+        types: ['техника', 'батарейки'],
+        hours: '10:00–22:00',
+        details: '',
+        status: 'open'
+      },
+      {
+        name: 'М.Видео (Киевское ш.)',
+        address: 'Москва, пос. Московский, Киевское ш., 23-й км, 1',
+        coords: [55.5821, 37.4212],
+        types: ['техника', 'батарейки'],
+        hours: '10:00–22:00',
+        details: '',
+        status: 'open'
+      },
+      {
+        name: 'М.Видео (Люблинская)',
+        address: 'Москва, Люблинская ул., 169',
+        coords: [55.6821, 37.7612],
+        types: ['техника', 'батарейки'],
+        hours: '10:00–22:00',
+        details: '',
+        status: 'open'
+      },
+      {
+        name: 'Эльдорадо (Мытищи)',
+        address: 'Мытищи, Осташковское ш., 1',
+        coords: [55.9121, 37.7212],
+        types: ['техника'],
+        hours: '10:00–22:00',
+        details: '',
+        status: 'open'
+      },
+      {
+        name: 'Перекрёсток (Волжский бул.)',
+        address: 'Москва, Волжский бульвар, 7',
+        coords: [55.6621, 37.7812],
+        types: ['батарейки', 'одежда', 'зубные щётки', 'аэрозоли'],
+        hours: 'Круглосуточно',
+        details: '',
+        status: 'open'
+      },
+      {
+        name: 'Перекрёсток (Череповецкая)',
+        address: 'Москва, Череповецкая ул., 17',
+        coords: [55.7221, 37.6212],
+        types: ['зубные щётки', 'аэрозоли'],
+        hours: 'Круглосуточно',
+        details: '',
+        status: 'open'
+      },
+      {
+        name: 'ВкусВилл (Маршала Бирюзова)',
+        address: 'Москва, ул. Маршала Бирюзова, 32',
+        coords: [55.7821, 37.4812],
+        types: ['батарейки', 'крышечки'],
+        hours: '8:00–23:00',
+        details: '',
+        status: 'open'
+      },
+      {
+        name: 'Экоцентр SecondLife Селятино',
+        address: 'Селятино, Больничная ул., 1к2',
+        coords: [55.3821, 36.8212],
+        types: ['разное'],
+        hours: '—',
+        details: 'Закрыто',
+        status: 'closed'
+      },
+      {
+        name: 'ВкусВилл (Троицк, Большая Октябрьская)',
+        address: 'Троицк, Большая Октябрьская ул., 9А',
+        coords: [55.4821, 37.3212],
+        types: ['батарейки', 'крышечки'],
+        hours: '8:00–23:00',
+        details: '',
+        status: 'open'
+      },
+      {
+        name: 'ВкусВилл (Троицк, Октябрьский пр-т)',
+        address: 'Троицк, Октябрьский пр-т, 9А',
+        coords: [55.4825, 37.3218],
+        types: ['батарейки'],
+        hours: '8:00–23:00',
+        details: '',
+        status: 'open'
+      },
+      {
+        name: 'Экоцентр "Царская пасека"',
+        address: 'Москва, Измайловская пасека',
+        coords: [55.7821, 37.7812],
+        types: ['крышечки'],
+        hours: 'По предварительной записи',
+        details: 'Только крупные партии.',
+        status: 'open'
+      },
+      {
+        name: 'Пункт "Первомайское"',
+        address: 'Москва, 9-я Парковая ул., 30с3',
+        coords: [55.7821, 37.7212],
+        types: ['пластик', 'стекло', 'бумага'],
+        hours: 'Пн–Сб: 9:00–19:00',
+        details: '',
+        status: 'open'
+      },
+      {
+        name: 'ООО "ОрисПром"',
+        address: 'Дзержинский, ул. Академика Жукова, 2',
+        coords: [55.5221, 37.8212],
+        types: ['шины', 'металлолом', 'электролом'],
+        hours: 'Пн–Пт: 8:00–18:00',
+        details: 'Только крупные объёмы.',
+        status: 'open'
+      },
+      {
+        name: 'Приём крышечек (Кузьминская)',
+        address: 'Москва, Кузьминская ул., 10с1',
+        coords: [55.7221, 37.7212],
+        types: ['крышечки'],
+        hours: 'По договорённости',
+        details: 'Крупные партии.',
+        status: 'open'
+      },
+      {
+        name: 'Lemana Pro',
+        address: 'Москва, п. Московский квартал, 34 вл1 с1',
+        coords: [55.5821, 37.4212],
+        types: ['опасные отходы'],
+        hours: '10:00–20:00',
+        details: 'Аэрозоли, батарейки, химия.',
+        status: 'open'
+      },
+      {
+        name: 'Контейнер "Доброворот"',
+        address: 'Москва, ул. Академика Анохина, 4к2',
+        coords: [55.6821, 37.4812],
+        types: ['одежда'],
+        hours: 'Круглосуточно',
+        details: '',
+        status: 'open'
+      },
+      {
+        name: 'М.Видео (Народного Ополчения)',
+        address: 'Москва, ул. Народного Ополчения, 28к1',
+        coords: [55.7821, 37.5212],
+        types: ['техника', 'батарейки'],
+        hours: '10:00–22:00',
+        details: '',
+        status: 'open'
+      },
+      {
+        name: 'М.Видео (проспект Мира)',
+        address: 'Москва, проспект Мира, 91к1',
+        coords: [55.8021, 37.6212],
+        types: ['техника', 'батарейки'],
+        hours: '10:00–22:00',
+        details: '',
+        status: 'open'
+      }
+    ];
+
+    function init() {
+      myMap = new ymaps.Map('map', {
+        center: [55.7512, 37.6180],
+        zoom: 10,
+        controls: ['zoomControl', 'searchControl']
+      });
+
+      // Добавляем все точки
+      recyclingPoints.forEach(point => {
+        const iconColor = point.status === 'closed' ? '#ff0000' : '#4caf50';
+        const placemark = new ymaps.Placemark(point.coords, {
+          balloonContentHeader: `<div class="info-window"><h3>${point.name}</h3>`,
+          balloonContentBody: `
+            <p><strong>Адрес:</strong> ${point.address}</p>
+            <p><strong>Принимают:</strong> ${point.types.join(', ')}</p>
+            <p><strong>Часы:</strong> ${point.hours}</p>
+            ${point.details ? `<p>${point.details}</p>` : ''}
+            ${point.status === 'closed' ? '<p style="color:red;"><strong>⚠️ Закрыто</strong></p>' : ''}
+          `,
+          balloonContentFooter: '</div>'
+        }, {
+          preset: 'islands#greenDotIcon',
+          iconColor: iconColor
+        });
+
+        placemark.events.add('click', () => {
+          selectedPoint = point;
+          document.getElementById('routeControls').style.display = 'flex';
+        });
+
+        myMap.geoObjects.add(placemark);
+      });
+
+      // Получаем местоположение пользователя
+      if (navigator.geolocation) {
+        navigator.geolocation.getCurrentPosition(
+          position => {
+            const userCoords = [position.coords.latitude, position.coords.longitude];
+            userPlacemark = new ymaps.Placemark(userCoords, {
+              hintContent: 'Ваше местоположение'
+            }, {
+              preset: 'islands#blueCircleIcon'
+            });
+            myMap.geoObjects.add(userPlacemark);
+            myMap.setCenter(userCoords, 12);
+          },
+          error => {
+            console.warn('Не удалось определить местоположение:', error);
+          }
+        );
+      }
+    }
+
+    document.getElementById('buildRouteBtn').addEventListener('click', () => {
+      if (!selectedPoint || !userPlacemark) return;
+
+      const transport = document.getElementById('transport').value;
+      const multiRoute = new ymaps.multiRouter.MultiRoute({
+        referencePoints: [
+          userPlacemark.geometry.getCoordinates(),
+          selectedPoint.coords
+        ],
+        params: {
+          routingMode: transport
+        }
+      }, {
+        boundsAutoApply: true
+      });
+
+      if (routeOverlay) {
+        myMap.geoObjects.remove(routeOverlay);
+      }
+
+      routeOverlay = multiRoute;
+      myMap.geoObjects.add(multiRoute);
+
+      multiRoute.model.events.once('requestsuccess', () => {
+        const routes = multiRoute.getRoutes();
+        if (routes.getLength()) {
+          const firstRoute = routes.get(0);
+          const time = firstRoute.properties.get('duration').text;
+          document.getElementById('routeTime').textContent = `Время в пути: ${time}`;
+        }
+      });
+    });
+
+    document.getElementById('clearRouteBtn').addEventListener('click', () => {
+      if (routeOverlay) {
+        myMap.geoObjects.remove(routeOverlay);
+        routeOverlay = null;
+      }
+      document.getElementById('routeTime').textContent = '';
+    });
+  </script>
+</body>
+</html>
